@@ -2133,8 +2133,7 @@ class BoraWindow(Adw.ApplicationWindow):
         except (OSError, ValueError, GLib.Error):
             self.toast('폴더를 열지 못했습니다. 연결 상태를 확인하세요.')
             return False
-        self.open_folder(path, append=append, source=file)
-        return True
+        return self.open_folder(path, append=append, source=file)
 
     def open_folder(self, path, *, append=False, source=None):
         from gi.repository import Gio
@@ -2151,8 +2150,14 @@ class BoraWindow(Adw.ApplicationWindow):
                 self._queue_changed(message)
             else:
                 self.register_queue(items, append=append)
-        self._folder_scan = FolderScan(source or Gio.File.new_for_path(str(path)), path, done)
+        try:
+            self._folder_scan = FolderScan(source or Gio.File.new_for_path(str(path)), path, done)
+        except (OSError, ValueError, GLib.Error):
+            self._folder_scan = None
+            self._queue_changed('폴더를 열지 못했습니다. 읽기 권한과 연결 상태를 확인하세요. 기존 목록을 유지합니다.')
+            return False
         self._queue_changed()
+        return True
 
     def choose_file(self) -> None:
         # Gtk.FileDialog 는 4.10+ 라 22.04(GTK 4.6)에 없다. Native 선택기를 쓴다(scope §2-6).

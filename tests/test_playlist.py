@@ -153,3 +153,32 @@ def test_remote_duplicate_refreshes_mount_path_without_reordering():
     queue.add([Item(Path('/new-mount/video.mp4'),key)])
     assert len(queue.items)==2 and queue.index==0
     assert queue.items[0].path==Path('/new-mount/video.mp4')
+
+
+def test_folder_setup_error_keeps_existing_queue(tmp_path,monkeypatch):
+    from unittest.mock import Mock
+    from bora import window
+    queue=Queue();queue.add(items('original'));queue.current='original'
+    host=SimpleNamespace(queue=queue,_folder_request=1,_media_generation=2,
+        player=SimpleNamespace(alive=True),cancel_folder=Mock(),show_playlist=Mock(),_queue_changed=Mock())
+    def denied(*args):raise OSError('folder access fixture')
+    monkeypatch.setattr(window,'FolderScan',denied)
+    assert window.BoraWindow.open_folder(host,tmp_path) is False
+    assert host.queue is queue and queue.current=='original'
+    assert host._folder_scan is None and host._queue_changed.called
+
+
+@pytest.mark.parametrize('guard',['chat','editor'])
+def test_file_transition_guard_keeps_current_selection(tmp_path,guard):
+    from unittest.mock import Mock
+    from bora.window import BoraWindow
+    video=tmp_path/'video.mp4';video.touch()
+    queue=Queue();queue.add(items('original'));queue.current='original'
+    editor=SimpleNamespace(doc=SimpleNamespace(dirty=True),present=Mock()) if guard=='editor' else None
+    host=SimpleNamespace(queue=queue,_clip_window=None,_editor=editor,
+        _notes=SimpleNamespace(prepare_leave=Mock(return_value=True)),
+        _confirm_discard_edit=Mock(return_value=True),
+        _chat=SimpleNamespace(prepare_leave=Mock(return_value=False)),
+        _study=SimpleNamespace(set_visible=Mock()),toast=Mock())
+    assert not BoraWindow.open_path(host,video,_queued=True)
+    assert host.queue is queue and queue.current=='original'
