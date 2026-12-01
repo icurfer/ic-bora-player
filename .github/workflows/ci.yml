@@ -61,6 +61,7 @@ jobs:
         run: |
           set -o pipefail
           bash scripts/run-tests-bounded.sh xvfb-run -a env GDK_BACKEND=x11 BORA_TEST_ISOLATED_X11=1 BORA_REVIEW_SHOTS="$RUNNER_TEMP/network-screens" /usr/bin/python3 .claude/skills/verify-app/scenarios/21-network-browser.py 2>&1 | tee "$RUNNER_TEMP/network-verification.log"
+          bash scripts/run-tests-bounded.sh xvfb-run -a env GDK_BACKEND=x11 BORA_TEST_ISOLATED_X11=1 BORA_REVIEW_SHOTS="$RUNNER_TEMP/network-screens/playlist" /usr/bin/python3 .claude/skills/verify-app/scenarios/22-folder-playlist.py 2>&1 | tee -a "$RUNNER_TEMP/network-verification.log"
       - name: Preserve network failure evidence
         if: failure() && steps.network.outcome == 'failure'
         uses: actions/upload-artifact@v4

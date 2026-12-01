@@ -23,6 +23,7 @@ from .glarea import MpvGLArea  # noqa: E402
 from . import network
 from . import log as logmod  # noqa: E402
 from .log import get as get_logger  # noqa: E402
+from .playlist import Queue, Item, FolderScan
 from .player import Player  # noqa: E402
 from .platform import integration as desktop_setup  # noqa: E402
 from .clip import ClipList, ClipWindow  # noqa: E402
@@ -61,6 +62,12 @@ class BoraWindow(Adw.ApplicationWindow):
         self._plan: Plan | None = None
         self._current: Path | None = None
         self._media_generation = 0
+        self.queue = Queue()
+        self._playlist_window = None
+        self._folder_scan = None
+        self._folder_request = 0
+        self._queue_eof_handled = None
+        self._queue_stopped = False
         self._cache_base = Path(GLib.get_user_cache_dir()) / "bora"
         self._track_buttons: list[Gtk.CheckButton] = []
         self._hide_ui_id = 0            # 전체화면에서 UI 를 감출 타이머
@@ -219,7 +226,12 @@ class BoraWindow(Adw.ApplicationWindow):
         videos = [f for f in files if f.suffix.lower() not in SUB_SUFFIXES]
         subs = [f for f in files if f.suffix.lower() in SUB_SUFFIXES]
         if videos:
-            self.open_path(videos[0], subs[0] if subs else None)
+            if len(videos) == 1 and videos[0].is_dir():
+                self.open_folder(videos[0])
+            elif len(videos) > 1:
+                self.register_queue([Item.from_path(p) for p in videos if p.is_file()])
+            else:
+                self.open_path(videos[0], subs[0] if subs else None)
             return True
         if subs and self._current is not None:
             self.open_path(self._current, subs[0])
@@ -259,6 +271,12 @@ class BoraWindow(Adw.ApplicationWindow):
             self.close()
             return True
         if state & Gdk.ModifierType.CONTROL_MASK and not self._typing():
+            if keyval in (Gdk.KEY_l, Gdk.KEY_L):
+                self.show_playlist()
+                return True
+            if keyval in (Gdk.KEY_o, Gdk.KEY_O):
+                self.choose_folder()
+                return True
             shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
             if keyval in (Gdk.KEY_e, Gdk.KEY_E):
                 self.toggle_edit()
@@ -289,6 +307,8 @@ class BoraWindow(Adw.ApplicationWindow):
             Gdk.KEY_Down: lambda: self._nudge_volume(-5),
             Gdk.KEY_Up: lambda: self._nudge_volume(5),
             Gdk.KEY_o: self.choose_file,
+            Gdk.KEY_n: lambda: self.queue_step(1),
+            Gdk.KEY_b: lambda: self.queue_step(-1),
             Gdk.KEY_c: lambda: self.take_screenshot(True),
             Gdk.KEY_C: lambda: self.take_screenshot(False),   # Shift+C — 자막 없이
             Gdk.KEY_e: self.open_editor,
@@ -546,6 +566,9 @@ class BoraWindow(Adw.ApplicationWindow):
         open_btn = Gtk.Button(icon_name="document-open-symbolic", tooltip_text="파일 열기 (O)")
         open_btn.connect("clicked", lambda *_: self.choose_file())
         header.pack_start(open_btn)
+        self._playlist_button = Gtk.Button(label='목록', tooltip_text='재생목록 (Ctrl+L)')
+        self._playlist_button.connect('clicked', lambda *_: self.show_playlist())
+        header.pack_start(self._playlist_button)
 
         self._notes_toggle = Gtk.ToggleButton(label="메모", tooltip_text="학습 메모 열기/닫기 (Ctrl+M)")
         self._notes_toggle.connect("clicked", lambda *_: self.toggle_notes())
@@ -772,9 +795,8 @@ class BoraWindow(Adw.ApplicationWindow):
         if getattr(self, '_network_session', None) is None:
             self._network_session = Session()
         def open_remote(path):
-            self.open_path(path)
-            return self._current == path
-        dialog = NetworkWindow(self, open_remote, session=self._network_session, restore=False)
+            return self.open_path(path)
+        dialog = NetworkWindow(self, open_remote, session=self._network_session, restore=False, open_folder=self.open_network_folder)
         self._network_window = dialog
         dialog.present()
         dialog.reopen_recent(item.uri, item.connection_uri)
@@ -1539,6 +1561,10 @@ class BoraWindow(Adw.ApplicationWindow):
             box.append(button)
 
         action("재생" if self._current is None or self.player.paused else "일시정지", "Space", self.toggle_pause)
+        action("폴더 열기", "Ctrl+O", self.choose_folder, media=False)
+        action("재생목록", "Ctrl+L", self.show_playlist, media=False)
+        action("이전 영상", "B", lambda: self.queue_step(-1))
+        action("다음 영상", "N", lambda: self.queue_step(1))
         action("네트워크 서버 열기", "", self.choose_network, media=False)
         action("정지 (처음으로)", "S", self.stop)
         action("재생 속도 느리게", ",", lambda: self._nudge_speed(-.25))
@@ -1891,35 +1917,36 @@ class BoraWindow(Adw.ApplicationWindow):
     def _after_media(self, delay, callback, *args) -> None:
         GLib.timeout_add(delay, self._for_media, self._media_generation, callback, *args)
 
-    def open_path(self, path: Path | str, subtitle: Path | None = None) -> None:
+    def open_path(self, path: Path | str, subtitle: Path | None = None, *, _queued=False) -> bool:
         path = Path(path)
         if not path.is_file():
             self.toast(f"파일을 열 수 없다: {path.name}")
-            return
+            return False
         if self._clip_window is not None and self._clip_window.runner.running:
             self.toast("내보내기를 끝내거나 취소한 뒤 파일을 바꿔라")
-            return
+            return False
         if self._editor is not None and self._editor.doc.dirty:
             self.toast("편집 중인 자막을 저장한 뒤 파일을 바꿔라")
             self._editor.present()
-            return
+            return False
         if not self._notes.prepare_leave():
             self.toggle_notes(True)
-            return
+            return False
         if not self._confirm_discard_edit("파일을 바꾸려면 같은 파일로", str(path.resolve())):
-            return
+            return False
         if not self._chat.prepare_leave():
             self._study.set_visible(True)
             self.toast("대화 기록을 저장하지 못했습니다. 내용을 보존했습니다.")
-            return
+            return False
         if self._notes.doc is not None or self._notes_open:
             if not self._notes.load_for(path, path.stem):
-                return
+                return False
         # 이전 영상의 기록은 위에서 저장했다. 새 메모를 연 뒤 다시 저장하면 안 된다.
         if not self._chat.load_for(path, prepared=True):
             self._study.set_visible(True)
-            return
+            return False
         self._remember_position()          # 넘어가기 전에 지금 파일 위치를 남긴다
+        self.cancel_folder()
         self._media_generation += 1
         self._notes.cancel_ask()
         if self._stt is not None:
@@ -1977,6 +2004,16 @@ class BoraWindow(Adw.ApplicationWindow):
         # 길이를 알아야 이어볼지 판단할 수 있다. 파일이 열린 뒤에 묻는다.
         self._after_media(600, self._offer_resume, path)
 
+        self._queue_stopped = False
+        self._queue_eof_handled = None
+        if not _queued:
+            item = Item.from_path(path)
+            if not any(entry.key == item.key for entry in self.queue.items):
+                self.queue.add([item], replace=True)
+            self.queue.current = item.key
+            self._queue_changed()
+        return True
+
     def _refresh_subtitle_menu_once(self) -> bool:
         if not self.player.alive:
             return False
@@ -1989,14 +2026,133 @@ class BoraWindow(Adw.ApplicationWindow):
         dialog = getattr(self, '_network_window', None)
         if dialog is None or dialog.closed:
             def open_remote(path):
-                self.open_path(path)
-                return self._current == path
+                return self.open_path(path)
             from .platform.network import Session
             if getattr(self, '_network_session', None) is None:
                 self._network_session = Session()
-            dialog = NetworkWindow(self, open_remote, session=self._network_session)
+            dialog = NetworkWindow(self, open_remote, session=self._network_session, open_folder=self.open_network_folder)
             self._network_window = dialog
         dialog.present()
+
+    def show_playlist(self):
+        from .playlist_window import PlaylistWindow
+        if self._playlist_window is None:
+            self._playlist_window = PlaylistWindow(self)
+        self._playlist_window.refresh()
+        self._playlist_window.present()
+
+    def _queue_changed(self, message=None):
+        if self._playlist_window is not None:
+            self._playlist_window.refresh(message)
+
+    def register_queue(self, items, *, append=False):
+        if not items:
+            self._queue_changed('재생 가능한 영상·음성이 없습니다. 기존 목록을 유지합니다.')
+            return False
+        candidate = Queue()
+        candidate.items = list(self.queue.items) if append else []
+        candidate.current = self.queue.current if append else None
+        candidate.continuous = self.queue.continuous
+        try:
+            candidate.add(items)
+        except ValueError as error:
+            self._queue_changed(str(error))
+            return False
+        if not append:
+            if not self.open_path(candidate.items[0].path, _queued=True):
+                self._queue_changed('파일을 열지 못했습니다. 미저장 작업과 파일 상태를 확인하세요. 기존 목록을 유지합니다.')
+                return False
+            candidate.current = candidate.items[0].key
+        self.queue = candidate
+        self._queue_changed('목록에 추가했습니다.' if append else None)
+        return True
+
+    def queue_play(self, key):
+        item = next((item for item in self.queue.items if item.key == key), None)
+        if item is None:
+            return False
+        if not self.open_path(item.path, _queued=True):
+            self._queue_changed('전환을 멈췄습니다. 미저장 작업을 확인한 뒤 다시 선택하세요.')
+            return False
+        self.queue.current = key
+        self._queue_changed()
+        return True
+
+    def queue_step(self, delta, *, automatic=False):
+        item = self.queue.adjacent(delta)
+        if item is None:
+            if not automatic:
+                self.toast('다음 항목이 없습니다.' if delta > 0 else '이전 항목이 없습니다.')
+            return False
+        ok = self.queue_play(item.key)
+        if automatic and not ok:
+            self.toast('연속 재생을 멈췄습니다. 미저장 작업을 확인한 뒤 다음 영상을 선택하세요.')
+        return ok
+
+    def _queue_tick(self):
+        if not self.player.eof_reached:
+            self._queue_eof_handled = None
+            return
+        if (self.queue.continuous and not self._queue_stopped and not self.player.load_error
+                and self.player.loop_a is None and self.player.loop_b is None
+                and self._queue_eof_handled != self._media_generation):
+            self._queue_eof_handled = self._media_generation
+            return self.queue_step(1, automatic=True)
+
+    def choose_folder(self, *, append=False):
+        existing = getattr(self, '_folder_chooser', None)
+        if existing is not None:
+            existing.show()
+            return
+        chooser = Gtk.FileChooserNative(title='폴더를 목록에 추가' if append else '폴더 열기',
+            transient_for=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
+        def selected(chooser, response):
+            if response == Gtk.ResponseType.ACCEPT:
+                file = chooser.get_file()
+                if file is not None and file.get_path():
+                    self.open_folder(file.get_path(), append=append)
+            chooser.destroy()
+            self._folder_chooser = None
+        chooser.connect('response', selected)
+        chooser.show()
+        self._folder_chooser = chooser
+
+    def cancel_folder(self):
+        self._folder_request += 1
+        scan, self._folder_scan = self._folder_scan, None
+        if scan is not None:
+            scan.stop()
+            self._queue_changed('폴더 읽기를 취소했습니다. 기존 목록을 유지합니다.')
+
+    def open_network_folder(self, file, *, append=False):
+        from .platform import network as platform_network
+        try:
+            path = platform_network.local_path(file)
+            if file.get_uri_scheme() != 'file':
+                network.remember_remote(path, file.get_uri(), root=True)
+        except (OSError, ValueError, GLib.Error):
+            self.toast('폴더를 열지 못했습니다. 연결 상태를 확인하세요.')
+            return False
+        self.open_folder(path, append=append, source=file)
+        return True
+
+    def open_folder(self, path, *, append=False, source=None):
+        from gi.repository import Gio
+        self.cancel_folder()
+        self.show_playlist()
+        request, media = self._folder_request, self._media_generation
+        def done(items, message):
+            if request != self._folder_request or not self.player.alive:
+                return
+            self._folder_scan = None
+            if media != self._media_generation:
+                self._queue_changed('재생 파일이 바뀌어 폴더 등록을 취소했습니다. 다시 열어 주세요.')
+            elif items is None:
+                self._queue_changed(message)
+            else:
+                self.register_queue(items, append=append)
+        self._folder_scan = FolderScan(source or Gio.File.new_for_path(str(path)), path, done)
+        self._queue_changed()
 
     def choose_file(self) -> None:
         # Gtk.FileDialog 는 4.10+ 라 22.04(GTK 4.6)에 없다. Native 선택기를 쓴다(scope §2-6).
@@ -2015,10 +2171,12 @@ class BoraWindow(Adw.ApplicationWindow):
         self._chooser = None
 
     def toggle_pause(self) -> None:
+        self._queue_stopped = False
         self.player.toggle_pause()
         self._sync_play_button()
 
     def stop(self) -> None:
+        self._queue_stopped = True
         self.player.stop()
         self._sync_play_button()
         self._seek.set_value(0)
@@ -2059,6 +2217,8 @@ class BoraWindow(Adw.ApplicationWindow):
     def _tick(self) -> bool:
         if not self.player.alive:
             return False            # 엔진이 닫혔다 — 타이머도 여기서 끝낸다
+        if self._queue_tick():
+            return True
         duration = self.player.duration
         pos = self.player.time_pos
         message = self._video.error
@@ -2114,6 +2274,12 @@ class BoraWindow(Adw.ApplicationWindow):
             self._study.set_visible(True)
             return True
         self._media_generation += 1
+        self.cancel_folder()
+        folder_chooser = getattr(self, '_folder_chooser', None)
+        if folder_chooser is not None:
+            folder_chooser.destroy()
+        if self._playlist_window is not None:
+            self._playlist_window.destroy()
         self._notes.cancel_ask()
         if self._ai_settings is not None:
             self._ai_settings.close()

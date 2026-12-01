@@ -45,5 +45,8 @@ class BoraApplication(platform.application_base()):
             return
         # 인자가 둘 이상이면 두 번째는 자막으로 본다 (research 4 §4 — 포털이 영상과 자막을
         # 서로 다른 디렉터리에 노출하므로 sub-auto 로는 찾지 못한다).
+        if paths[0].is_dir():
+            window.open_folder(paths[0])
+            return
         subtitle = paths[1] if len(paths) > 1 else None
         window.open_path(paths[0], subtitle)

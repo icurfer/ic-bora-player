@@ -36,3 +36,19 @@ def test_previous_entry_events_cannot_finish_new_load():
     assert not player.loading
     event(event=b'end-file', playlist_entry_id=2, reason=b'error')
     assert player.load_error and not player.loading
+
+
+def test_eof_belongs_to_ready_active_request_and_not_error():
+    player=Player.__new__(Player)
+    player._load_pending=True
+    player._requested_entry=player._ready_entry=2
+    player._active_entry=1
+    player._failed_entry=None
+    player._mpv=SimpleNamespace(eof_reached=True,pause=True)
+    assert not player.eof_reached
+    player._active_entry=2
+    assert player.eof_reached
+    player._mpv.pause=False
+    assert not player.eof_reached
+    player._mpv.pause=True;player._failed_entry=2
+    assert not player.eof_reached

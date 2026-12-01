@@ -20,13 +20,14 @@ def location_label(uri):
 
 
 class NetworkWindow(Gtk.Window):
-    def __init__(self, parent, open_file, *, backend=None, store=None, session=None, restore=True):
+    def __init__(self, parent, open_file, *, backend=None, store=None, session=None, restore=True, open_folder=None):
         super().__init__(title='네트워크 서버 열기', transient_for=parent,
                          default_width=800, default_height=720, destroy_with_parent=True)
         header = Gtk.HeaderBar()
         header.set_title_widget(Gtk.Label(label='네트워크 서버 열기'))
         self.set_titlebar(header)
         self.open_file = open_file
+        self.open_folder = open_folder
         self.store = store or ServerStore(paths.config_dir())
         self.browser = backend or network.Browser(self, session=session)
         self.session = session
@@ -110,6 +111,15 @@ class NetworkWindow(Gtk.Window):
         navigation.append(Gtk.Label(hexpand=True))
         navigation.append(self.cancel_button)
         root.append(navigation)
+        folder_actions = Gtk.Box(spacing=6)
+        self.play_folder = Gtk.Button(label='이 폴더 재생', sensitive=False)
+        self.add_folder = Gtk.Button(label='목록에 추가', sensitive=False)
+        self.play_folder.connect('clicked', lambda *_: self._open_folder(False))
+        self.add_folder.connect('clicked', lambda *_: self._open_folder(True))
+        folder_actions.append(self.play_folder)
+        folder_actions.append(self.add_folder)
+        folder_actions.set_visible(open_folder is not None)
+        root.append(folder_actions)
         self.location = Gtk.Label(xalign=0, ellipsize=3, selectable=True)
         root.append(self.location)
         self.status = Gtk.Label(label=initial, wrap=True, xalign=0)
@@ -264,6 +274,8 @@ class NetworkWindow(Gtk.Window):
 
     def _set_busy(self, busy):
         self.busy = busy
+        self.play_folder.set_sensitive(not busy and self.current is not None and self.open_folder is not None)
+        self.add_folder.set_sensitive(not busy and self.current is not None and self.open_folder is not None)
         self.content.set_visible_child_name('loading' if busy else 'files')
         self.spinner.set_spinning(busy)
         for widget in (self.name, self.address, self.protocol):
@@ -337,6 +349,11 @@ class NetworkWindow(Gtk.Window):
                 if not self.closed:
                     self.status.set_text('최근 영상을 열지 못했습니다. 파일·메모 저장 상태를 확인하거나 다른 영상을 선택하세요.')
         self.browser.browse(file.get_uri(), done)
+
+    def _open_folder(self, append):
+        if self.current is not None and not self.busy and self.open_folder is not None:
+            if self.open_folder(self.current, append=append) is not False:
+                self.close()
 
     def _activate(self, file, directory):
         if directory:

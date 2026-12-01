@@ -92,6 +92,12 @@ class Player:
                 and (self._requested_entry is None or self._requested_entry != self._ready_entry))
 
     @property
+    def eof_reached(self) -> bool:
+        return (self._load_pending and not self.loading and not self.load_error
+                and self._requested_entry == self._active_entry
+                and bool(self._mpv.eof_reached) and bool(self._mpv.pause))
+
+    @property
     def buffering(self) -> bool:
         return self._load_pending and not self.loading and not self.load_error and bool(self._mpv.paused_for_cache)
 
