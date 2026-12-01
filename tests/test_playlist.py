@@ -182,3 +182,15 @@ def test_file_transition_guard_keeps_current_selection(tmp_path,guard):
         _study=SimpleNamespace(set_visible=Mock()),toast=Mock())
     assert not BoraWindow.open_path(host,video,_queued=True)
     assert host.queue is queue and queue.current=='original'
+
+
+def test_open_shortcuts_follow_file_and_folder_convention():
+    from unittest.mock import Mock
+    from gi.repository import Gdk
+    from bora.window import BoraWindow
+    host=SimpleNamespace(_typing=lambda:False,choose_file=Mock(),choose_folder=Mock())
+    ctrl=Gdk.ModifierType.CONTROL_MASK
+    assert BoraWindow._on_key(host,None,Gdk.KEY_o,0,ctrl)
+    host.choose_file.assert_called_once();host.choose_folder.assert_not_called()
+    assert BoraWindow._on_key(host,None,Gdk.KEY_O,0,ctrl|Gdk.ModifierType.SHIFT_MASK)
+    host.choose_folder.assert_called_once()

@@ -275,7 +275,7 @@ class BoraWindow(Adw.ApplicationWindow):
                 self.show_playlist()
                 return True
             if keyval in (Gdk.KEY_o, Gdk.KEY_O):
-                self.choose_folder()
+                self.choose_folder() if state & Gdk.ModifierType.SHIFT_MASK else self.choose_file()
                 return True
             shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
             if keyval in (Gdk.KEY_e, Gdk.KEY_E):
@@ -563,7 +563,7 @@ class BoraWindow(Adw.ApplicationWindow):
         self._title = Adw.WindowTitle(title="Bora", subtitle="")
         header.set_title_widget(self._title)
 
-        open_btn = Gtk.Button(icon_name="document-open-symbolic", tooltip_text="파일 열기 (O)")
+        open_btn = Gtk.Button(icon_name="document-open-symbolic", tooltip_text="파일 열기 (O / Ctrl+O)")
         open_btn.connect("clicked", lambda *_: self.choose_file())
         header.pack_start(open_btn)
         self._playlist_button = Gtk.Button(label='목록', tooltip_text='재생목록 (Ctrl+L)')
@@ -1561,7 +1561,7 @@ class BoraWindow(Adw.ApplicationWindow):
             box.append(button)
 
         action("재생" if self._current is None or self.player.paused else "일시정지", "Space", self.toggle_pause)
-        action("폴더 열기", "Ctrl+O", self.choose_folder, media=False)
+        action("폴더 열기", "Ctrl+Shift+O", self.choose_folder, media=False)
         action("재생목록", "Ctrl+L", self.show_playlist, media=False)
         action("이전 영상", "B", lambda: self.queue_step(-1))
         action("다음 영상", "N", lambda: self.queue_step(1))
