@@ -2114,8 +2114,18 @@ class BoraWindow(Adw.ApplicationWindow):
             chooser.destroy()
             self._folder_chooser = None
         chooser.connect('response', selected)
-        chooser.show()
+        # 시스템 선택기가 없어진 최근 위치로 시작하지 않도록 홈을 명시한다.
+        from gi.repository import Gio
+        try:
+            ready = chooser.set_current_folder(Gio.File.new_for_path(GLib.get_home_dir()))
+        except GLib.Error:
+            ready = False
+        if not ready:
+            chooser.destroy()
+            self.toast('홈 폴더를 열지 못했습니다. 홈 경로와 접근 권한을 확인하세요.')
+            return
         self._folder_chooser = chooser
+        chooser.show()
 
     def cancel_folder(self):
         self._folder_request += 1

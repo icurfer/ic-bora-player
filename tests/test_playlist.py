@@ -194,3 +194,65 @@ def test_open_shortcuts_follow_file_and_folder_convention():
     host.choose_file.assert_called_once();host.choose_folder.assert_not_called()
     assert BoraWindow._on_key(host,None,Gdk.KEY_O,0,ctrl|Gdk.ModifierType.SHIFT_MASK)
     host.choose_folder.assert_called_once()
+
+
+@pytest.mark.parametrize('append',[False,True])
+def test_folder_chooser_starts_at_home_before_show(tmp_path,monkeypatch,append):
+    from unittest.mock import Mock
+    from bora import window
+    from gi.repository import Gio,Gtk
+    calls=[]
+    class Chooser:
+        def __init__(self,**kwargs):self.callback=None;calls.append(('create',kwargs['action']))
+        def connect(self,name,callback):self.callback=callback
+        def set_current_folder(self,file):calls.append(('folder',file.get_path()));return True
+        def show(self):calls.append(('show',))
+        def destroy(self):calls.append(('destroy',))
+        def get_file(self):return Gio.File.new_for_path(str(tmp_path/'selected'))
+    monkeypatch.setattr(window.Gtk,'FileChooserNative',Chooser)
+    home=str(tmp_path/'home');monkeypatch.setattr(window.GLib,'get_home_dir',lambda:home)
+    host=SimpleNamespace(_folder_chooser=None,open_folder=Mock(),toast=Mock())
+    window.BoraWindow.choose_folder(host,append=append)
+    assert calls[:3]==[('create',Gtk.FileChooserAction.SELECT_FOLDER),('folder',home),('show',)]
+    chooser=host._folder_chooser
+    chooser.callback(chooser,Gtk.ResponseType.ACCEPT)
+    host.open_folder.assert_called_once_with(str(tmp_path/'selected'),append=append)
+    assert host._folder_chooser is None
+
+
+@pytest.mark.parametrize('failure',['false','error'])
+def test_home_chooser_setup_failure_is_visible_and_keeps_queue(monkeypatch,failure):
+    from unittest.mock import Mock
+    from bora import window
+    calls=[]
+    class Chooser:
+        def __init__(self,**kwargs):pass
+        def connect(self,*args):pass
+        def set_current_folder(self,file):
+            if failure=='error':raise window.GLib.Error('fixture')
+            return False
+        def show(self):calls.append('show')
+        def destroy(self):calls.append('destroy')
+    monkeypatch.setattr(window.Gtk,'FileChooserNative',Chooser)
+    original=items('original')
+    host=SimpleNamespace(_folder_chooser=None,open_folder=Mock(),toast=Mock(),queue=original)
+    window.BoraWindow.choose_folder(host)
+    assert calls==['destroy'] and host.queue is original and host._folder_chooser is None
+    host.open_folder.assert_not_called();host.toast.assert_called_once()
+
+
+def test_folder_chooser_synchronous_cancel_does_not_retain_closed_dialog(monkeypatch):
+    from unittest.mock import Mock
+    from bora import window
+    from gi.repository import Gtk
+    class Chooser:
+        def __init__(self,**kwargs):pass
+        def connect(self,name,callback):self.callback=callback
+        def set_current_folder(self,file):return True
+        def show(self):self.callback(self,Gtk.ResponseType.CANCEL)
+        def destroy(self):pass
+    monkeypatch.setattr(window.Gtk,'FileChooserNative',Chooser)
+    host=SimpleNamespace(_folder_chooser=None,open_folder=Mock(),toast=Mock())
+    window.BoraWindow.choose_folder(host)
+    assert host._folder_chooser is None
+    host.open_folder.assert_not_called()

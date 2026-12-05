@@ -88,6 +88,9 @@ with tempfile.TemporaryDirectory(prefix='bora-network-ui-') as directory:
         assert xt.XTestFakeButtonEvent(display,1,1,0);assert xt.XTestFakeButtonEvent(display,1,0,0)
         x.XSync(display,False);pump(.2)
     from unittest.mock import patch
+    chooser_home=root/'chooser-home';chooser_home.mkdir()
+    home_override=patch('bora.window.GLib.get_home_dir',return_value=str(chooser_home))
+    home_override.start()
     from bora.playlist import FolderScan
     from bora.network import ServerStore
     from bora import network as identities
@@ -102,6 +105,9 @@ with tempfile.TemporaryDirectory(prefix='bora-network-ui-') as directory:
         press(button)
         assert until(lambda:any(isinstance(w,Gtk.FileChooserDialog) and w.get_mapped() for w in Gtk.Window.list_toplevels()))
         dialog=next(w for w in Gtk.Window.list_toplevels() if isinstance(w,Gtk.FileChooserDialog) and w.get_mapped())
+        # 홈 시작은 보라가 지정한다. 이전 선택 위치가 사라져도 이 값은 홈이다.
+        home=Gio.File.new_for_path(GLib.get_home_dir())
+        assert until(lambda:dialog.get_current_folder() is not None and dialog.get_current_folder().equal(home))
         # 파일 선택기 모델에 시험 폴더를 선택한 뒤 확정은 실제 키로 실행한다.
         # GTK 자동완성/로케일 입력기는 이 시나리오의 검증 범위가 아니다.
         dialog.set_file(Gio.File.new_for_path(str(path)))
@@ -119,6 +125,9 @@ with tempfile.TemporaryDirectory(prefix='bora-network-ui-') as directory:
     assert not owner.player.paused and owner.player.speed==1
     assert not owner.queue.continuous
     ImageGrab.grab(xdisplay=os.environ['DISPLAY']).save(shots/'folder-open.png')
+    vanished=root/'vanished';vanished.mkdir()
+    pick_folder(picker.append_folder,vanished)
+    vanished.rmdir()
     current=owner.queue.current
     pick_folder(picker.append_folder,folder)
     assert len(owner.queue.items)==25 and owner.queue.current==current
@@ -232,7 +241,7 @@ with tempfile.TemporaryDirectory(prefix='bora-network-ui-') as directory:
     assert not owner.queue.items and owner.current_path==current and owner.player.alive
     owner.close();pump(.3)
     assert not owner.player.alive
-    owner.destroy();x.XCloseDisplay(display)
+    owner.destroy();home_override.stop();x.XCloseDisplay(display)
     control=Path('/sys/fs/cgroup'+Path('/proc/self/cgroup').read_text().strip().split('::')[1])
     print('test memory peak:',(control/'memory.peak').read_text().strip(),flush=True)
     assert 'oom_kill 0' in (control/'memory.events').read_text()
