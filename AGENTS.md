@@ -92,6 +92,16 @@ libmpv 를 재생 엔진으로 쓰는 GTK 프론트엔드. 국내 자막(CP949 �
 - **`sed` 블라인드 치환으로 코드를 고치지 않는다** — 정확히 일치하는 편집만 한다.
   (why: 엉뚱한 곳이 같이 치환돼 파일이 깨진 적이 있다.)
 - **진단을 건너뛰는 "빠른 수정"을 제안하지 않는다** — 진단 → 기획 → 구현 순서를 지킨다.
+- **AI 에이전트를 커밋 작성자로 두지 않는다.** 작성자와 커미터는 사용자 기본 명의로 두고,
+  에이전트는 `Co-Authored-By` 로만 적는다 (Codex 는 `Codex <noreply@openai.com>`,
+  Claude 는 `noreply@anthropic.com`). GitHub Contributors 에는 icurfer, claude, codex 셋만 나와야 한다.
+  `openai-codex[bot]` 같은 봇 계정이 보이면 트레일러를 지우지 말고 봇 이메일로 작성된 커밋을 찾는다:
+  `git log --all --format='%h %ae %ce' | grep -F '[bot]'`. 걸린 커밋의 작성자만 사용자 명의로 고친다
+  (이력 재작성과 force push 는 사전 확인). 이미 올라갔던 커밋은 GitHub 에 남아 목록이 갱신되지
+  않을 수 있고, 그때는 GitHub Support 에 정리를 요청한다.
+  (why: 2026-12-08 봇 표시의 원인을 공동 작성자 트레일러로 잘못 짚어 24개를 지웠다가 되돌렸다.
+  `noreply@openai.com` 은 `codex` 계정에 연결된다. 봇 표시는 2026-10-11 봇 이메일로 작성돼
+  올라갔던 커밋 `64e83a9` 하나에서 왔고, 이력에서 뺀 뒤에도 GitHub 에 남아 있었다.)
 
 ## 공개 범위
 
