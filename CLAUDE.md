@@ -93,11 +93,12 @@ libmpv 를 재생 엔진으로 쓰는 GTK 프론트엔드. 국내 자막(CP949 �
   Claude 는 `noreply@anthropic.com`). GitHub Contributors 에는 icurfer, claude, codex 셋만 나와야 한다.
   `openai-codex[bot]` 같은 봇 계정이 보이면 트레일러를 지우지 말고 봇 이메일로 작성된 커밋을 찾는다:
   `git log --all --format='%h %ae %ce' | grep -F '[bot]'`. 걸린 커밋의 작성자만 사용자 명의로 고친다
-  (이력 재작성과 force push 는 사전 확인). 이미 올라갔던 커밋은 GitHub 에 남아 목록이 갱신되지
-  않을 수 있고, 그때는 GitHub Support 에 정리를 요청한다.
+  (이력 재작성과 force push 는 사전 확인). 고친 뒤에도 목록이 바로 바뀌지 않을 수 있으니
+  저장소를 새로 만들기 전에 웹 화면을 다시 확인한다.
   (why: 2026-12-08 봇 표시의 원인을 공동 작성자 트레일러로 잘못 짚어 24개를 지웠다가 되돌렸다.
   `noreply@openai.com` 은 `codex` 계정에 연결된다. 봇 표시는 2026-10-11 봇 이메일로 작성돼
-  올라갔던 커밋 `64e83a9` 하나에서 왔고, 이력에서 뺀 뒤에도 GitHub 에 남아 있었다.)
+  올라갔던 커밋 `64e83a9` 하나에서 왔다. 이력에서 뺀 뒤에도 두 달쯤 목록에 남아 있다가
+  2026-12-08 main 을 force push 한 뒤 사라졌다(force push 가 계기였는지는 확인하지 못했다).)
 
 ## 공개 범위
 
